@@ -96,8 +96,13 @@ public final class UdpTrackerServer implements Closeable {
                 sendError(packet, txId, "Invalid BEP 15 protocol magic");
                 return;
             }
+            long now = System.nanoTime();
+            //prune expired connection grants periodically to keep tracker memory bounded
+            if (grants.size() > 256) {
+                grants.entrySet().removeIf(e -> now > e.getValue().expiresAtNanos());
+            }
             long connId = rng.nextLong();
-            grants.put(connId, new ConnectionGrant(packet.getAddress(), System.nanoTime() + CONNECTION_TTL_NANOS));
+            grants.put(connId, new ConnectionGrant(packet.getAddress(), now + CONNECTION_TTL_NANOS));
 
             ByteBuffer out = ByteBuffer.allocate(16);
             out.putInt(ACTION_CONNECT);

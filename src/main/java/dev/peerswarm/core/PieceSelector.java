@@ -296,6 +296,28 @@ public final class PieceSelector {
     }
 
     /**
+     * Releases a single timed-out block reservation for peerId without disturbing
+     * other healthy pipelined requests from the same peer.
+     */
+    public synchronized void releaseBlock(String peerId, int pieceIndex, int begin) {
+        PieceBuffer buf = activePieces.get(pieceIndex);
+        if (buf == null || begin < 0 || begin % buf.blockSize != 0) {
+            return;
+        }
+        int blockIdx = begin / buf.blockSize;
+        if (blockIdx < 0 || blockIdx >= buf.blockCount) {
+            return;
+        }
+        Set<String> inflight = buf.inflightPeers.get(blockIdx);
+        if (inflight.remove(peerId) && inflight.isEmpty()) {
+            buf.requestedAtNanos[blockIdx] = 0L;
+        }
+        if (peerId.equals(buf.ownerPeerId)) {
+            buf.ownerPeerId = null;
+        }
+    }
+
+    /**
      * Clears all in-flight block reservations owned by a disconnected or choked peer
      * so other peers can immediately re-request them without waiting for timeout.
      */

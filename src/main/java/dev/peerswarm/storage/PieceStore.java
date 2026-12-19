@@ -33,16 +33,18 @@ public final class PieceStore implements Closeable {
     private final Path dataFile;
     private final Path journalFile;
     private final FileChannel channel;
+    private final boolean readOnly;
     private final Bitfield verifiedBitfield;
     private final AtomicInteger resumedPieces = new AtomicInteger(0);
     private final AtomicInteger commitsSinceSync = new AtomicInteger(0);
     private final Object journalLock = new Object();
 
-    private PieceStore(TorrentMeta meta, Path dataFile, Path journalFile, FileChannel channel, Bitfield bitfield, int resumed) {
+    private PieceStore(TorrentMeta meta, Path dataFile, Path journalFile, FileChannel channel, boolean readOnly, Bitfield bitfield, int resumed) {
         this.meta = meta;
         this.dataFile = dataFile;
         this.journalFile = journalFile;
         this.channel = channel;
+        this.readOnly = readOnly;
         this.verifiedBitfield = bitfield;
         this.resumedPieces.set(resumed);
     }
@@ -59,7 +61,7 @@ public final class PieceStore implements Closeable {
         }
         FileChannel ch = FileChannel.open(sourceFile, StandardOpenOption.READ);
         Path journalPath = sourceFile.resolveSibling(sourceFile.getFileName() + ".swarm.journal");
-        return new PieceStore(meta, sourceFile, journalPath, ch, Bitfield.full(meta.pieceCount()), meta.pieceCount());
+        return new PieceStore(meta, sourceFile, journalPath, ch, true, Bitfield.full(meta.pieceCount()), meta.pieceCount());
     }
 
     /**
@@ -109,7 +111,7 @@ public final class PieceStore implements Closeable {
             bf = new Bitfield(meta.pieceCount());
         }
 
-        return new PieceStore(meta, dataPath, journalPath, ch, bf, resumed);
+        return new PieceStore(meta, dataPath, journalPath, ch, false, bf, resumed);
     }
 
     /**
@@ -263,6 +265,9 @@ public final class PieceStore implements Closeable {
 
     @Override
     public void close() throws IOException {
+        if (!readOnly && channel.isOpen()) {
+            channel.force(false);
+        }
         channel.close();
     }
 }

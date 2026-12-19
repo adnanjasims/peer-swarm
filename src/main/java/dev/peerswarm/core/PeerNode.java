@@ -14,6 +14,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -76,7 +77,7 @@ public final class PeerNode implements Closeable {
         this.meta = meta;
         this.config = config;
         this.peerIdBytes = PeerMessage.formatPeerId(config.peerLabel());
-        this.peerIdAscii = new String(peerIdBytes).trim();
+        this.peerIdAscii = new String(peerIdBytes, StandardCharsets.US_ASCII).trim();
         this.store = config.isSeeder()
                 ? PieceStore.openForSeeding(meta, config.seedFile())
                 : PieceStore.openOrResume(meta, config.workDir(), config.verifyOnResume());
@@ -212,12 +213,17 @@ public final class PeerNode implements Closeable {
 
     void onConnectionClosed(PeerConnection conn) {
         if (conn.remotePeerId() != null) {
-            connections.remove(conn.remotePeerId(), conn);
-            selector.releasePeerInflight(conn.remotePeerId());
-            if (conn.remoteBitfield() != null) {
+            // Only release selector state if this connection was the active session for remotePeerId
+            boolean wasActive = connections.remove(conn.remotePeerId(), conn);
+            if (wasActive) {
+                selector.releasePeerInflight(conn.remotePeerId());
+            }
+            if (conn.hasRegisteredBitfield() && conn.remoteBitfield() != null) {
                 selector.removePeerBitfield(conn.remoteBitfield());
             }
-            nudgePipelines();
+            if (wasActive) {
+                nudgePipelines();
+            }
         }
     }
 
@@ -290,6 +296,10 @@ public final class PeerNode implements Closeable {
             if (store.bitfield().isComplete() && completedLatch.getCount() > 0) {
                 completedTimeNanos = System.nanoTime();
                 completedLatch.countDown();
+                // Immediately send NOT_INTERESTED to seeders so they free upload slots for remaining leechers
+                for (PeerConnection c : connections.values()) {
+                    c.refreshInterest();
+                }
                 if (config.trackerPort() > 0) {
                     virtualPool.submit(() -> announceToTracker(UdpTrackerServer.EVENT_COMPLETED));
                 }

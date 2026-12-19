@@ -60,6 +60,7 @@ public final class PeerConnection implements Closeable {
 
     private volatile String remotePeerId;
     private volatile Bitfield remoteBitfield;
+    private volatile boolean registeredBitfield = false;
     private volatile boolean amChoking = true;
     private volatile boolean amInterested = false;
     private volatile boolean peerChoking = true;
@@ -190,8 +191,11 @@ public final class PeerConnection implements Closeable {
                 Bitfield parsed = Bitfield.fromBytes(msg.payload(), owner.meta().pieceCount());
                 Bitfield previous = this.remoteBitfield;
                 this.remoteBitfield = parsed;
-                owner.selector().removePeerBitfield(previous);
+                if (registeredBitfield) {
+                    owner.selector().removePeerBitfield(previous);
+                }
                 owner.selector().addPeerBitfield(parsed);
+                registeredBitfield = true;
                 refreshInterest();
                 fillPipeline();
             }
@@ -279,17 +283,16 @@ public final class PeerConnection implements Closeable {
             return;
         }
         long now = System.nanoTime();
-        boolean evicted = false;
         Iterator<Map.Entry<BlockKey, Long>> it = inflightRequests.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<BlockKey, Long> e = it.next();
             if (now - e.getValue() > INFLIGHT_TIMEOUT_NANOS) {
+                BlockKey key = e.getKey();
                 it.remove();
-                evicted = true;
+                if (remotePeerId != null) {
+                    owner.selector().releaseBlock(remotePeerId, key.pieceIndex(), key.begin());
+                }
             }
-        }
-        if (evicted && remotePeerId != null) {
-            owner.selector().releasePeerInflight(remotePeerId);
         }
     }
 
@@ -372,6 +375,7 @@ public final class PeerConnection implements Closeable {
     }
 
     public boolean isInitiator() { return initiator; }
+    public boolean hasRegisteredBitfield() { return registeredBitfield; }
     public String remotePeerId() { return remotePeerId; }
     public String remoteAddressKey() { return remoteAddressKey; }
     public Bitfield remoteBitfield() { return remoteBitfield; }
