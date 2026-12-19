@@ -1,0 +1,12 @@
+target/
+out/
+*.class
+*.jar
+*.torrent
+*.swarm.journal
+*.swarm.journal.tmp
+bench-work/
+.idea/
+*.iml
+.vscode/
+.DS_Store
